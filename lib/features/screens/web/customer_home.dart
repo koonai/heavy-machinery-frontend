@@ -281,18 +281,23 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen>
 
   String _getBookingStatusText(String status) {
     switch (status.toLowerCase()) {
+      case 'pending':
+        return 'รอผู้ให้บริการอนุมัติ';
+      case 'approved':
+        return 'อนุมัติแล้ว (รอมอบหมายคนขับ)';
       case 'assigned':
-        return 'อนุมัติแล้ว / มอบหมายคนขับแล้ว';
       case 'in_progress':
-        return 'กำลังปฏิบัติงานหน้างาน';
+        return 'กำลังปฏิบัติงาน';
       case 'completed':
         return 'เสร็จสิ้นงาน';
       case 'cancelled':
+      case 'rejected':
         return 'ยกเลิกแล้ว';
       default:
         return 'รอผู้ให้บริการอนุมัติ';
     }
   }
+
 
   Color _getBookingStatusColor(String status) {
     switch (status.toLowerCase()) {
@@ -311,10 +316,10 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen>
 
   @override
   Widget build(BuildContext context) {
-    final activeBookingsCount = _myBookings.where((b) {
-      final st = (b['status'] ?? '').toString().toLowerCase();
-      return st == 'pending' || st == 'assigned' || st == 'in_progress';
-    }).length;
+  int activeBookingsCount = _myBookings.where((b) {
+    final status = (b['status'] ?? '').toString().toLowerCase();
+    return status == 'approved' || status == 'assigned' || status == 'in_progress';
+  }).length;
 
     return Scaffold(
       backgroundColor: Colors.grey.shade100,

@@ -98764,11 +98764,13 @@ r=J.aLQ(s==null?0:s)
 s=this.c
 s.toString
 A.zy(q,q,!0,q,new A.atm(p,this,new A.cu(new A.c0("1",B.bb,B.an),n),r,a,new A.cu(new A.c0(o,B.bb,B.an),n),new A.cu(B.aT,n),new A.cu(B.aT,n)),s,q,!0,t.z)},
-agJ(a){switch(a.toLowerCase()){case"assigned":return"\u0e2d\u0e19\u0e38\u0e21\u0e31\u0e15\u0e34\u0e41\u0e25\u0e49\u0e27 / \u0e21\u0e2d\u0e1a\u0e2b\u0e21\u0e32\u0e22\u0e04\u0e19\u0e02\u0e31\u0e1a\u0e41\u0e25\u0e49\u0e27"
-case"in_progress":return"\u0e01\u0e33\u0e25\u0e31\u0e07\u0e1b\u0e0f\u0e34\u0e1a\u0e31\u0e15\u0e34\u0e07\u0e32\u0e19\u0e2b\u0e19\u0e49\u0e32\u0e07\u0e32\u0e19"
+agJ(a){var s="\u0e23\u0e2d\u0e1c\u0e39\u0e49\u0e43\u0e2b\u0e49\u0e1a\u0e23\u0e34\u0e01\u0e32\u0e23\u0e2d\u0e19\u0e38\u0e21\u0e31\u0e15\u0e34"
+switch(a.toLowerCase()){case"pending":return s
+case"approved":return"\u0e2d\u0e19\u0e38\u0e21\u0e31\u0e15\u0e34\u0e41\u0e25\u0e49\u0e27 (\u0e23\u0e2d\u0e21\u0e2d\u0e1a\u0e2b\u0e21\u0e32\u0e22\u0e04\u0e19\u0e02\u0e31\u0e1a)"
+case"assigned":case"in_progress":return"\u0e01\u0e33\u0e25\u0e31\u0e07\u0e1b\u0e0f\u0e34\u0e1a\u0e31\u0e15\u0e34\u0e07\u0e32\u0e19"
 case"completed":return"\u0e40\u0e2a\u0e23\u0e47\u0e08\u0e2a\u0e34\u0e49\u0e19\u0e07\u0e32\u0e19"
-case"cancelled":return"\u0e22\u0e01\u0e40\u0e25\u0e34\u0e01\u0e41\u0e25\u0e49\u0e27"
-default:return"\u0e23\u0e2d\u0e1c\u0e39\u0e49\u0e43\u0e2b\u0e49\u0e1a\u0e23\u0e34\u0e01\u0e32\u0e23\u0e2d\u0e19\u0e38\u0e21\u0e31\u0e15\u0e34"}},
+case"cancelled":case"rejected":return"\u0e22\u0e01\u0e40\u0e25\u0e34\u0e01\u0e41\u0e25\u0e49\u0e27"
+default:return s}},
 agI(a){switch(a.toLowerCase()){case"assigned":return B.bU
 case"in_progress":return B.a0
 case"completed":return B.al
@@ -98917,7 +98919,7 @@ $0(){return this.a.a=!1},
 $S:0}
 A.atn.prototype={
 $1(a){var s=J.bf(a,"status"),r=J.cv(s==null?"":s).toLowerCase()
-return r==="pending"||r==="assigned"||r==="in_progress"},
+return r==="approved"||r==="assigned"||r==="in_progress"},
 $S:39}
 A.at5.prototype={
 $2(a,b){var s=null,r=this.a,q=J.bf(r.e,b),p=A.bT(10),o=A.h3(B.il,A.d4(B.dK,B.a0,s,28),26),n=J.aJ(q),m=n.h(q,"name")
