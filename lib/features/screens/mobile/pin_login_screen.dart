@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:frontend/features/screens/mobile/login_screen.dart';
 import 'package:frontend/features/auth/data/services/auth_service.dart';
 import 'package:frontend/features/screens/mobile/admin_dashboard_screen.dart';
-import 'package:frontend/features/screens/mobile/customer_dashboard_screen.dart';
-import 'package:frontend/features/screens/mobile/driver_dashboard_screen.dart';
+import 'customer_dashboard_screen.dart';
+import 'driver_dashboard_screen.dart';
 import 'package:frontend/features/screens/mobile/provider_dashboard_screen.dart';
 import 'package:frontend/utils/storage_helper.dart';
 

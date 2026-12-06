@@ -280,34 +280,44 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen>
   }
 
   String _getBookingStatusText(String status) {
-    switch (status.toLowerCase()) {
+    switch (status.toLowerCase().trim()) {
       case 'pending':
         return 'รอผู้ให้บริการอนุมัติ';
       case 'approved':
+      case 'confirmed':
         return 'อนุมัติแล้ว (รอมอบหมายคนขับ)';
       case 'assigned':
+      case 'มอบหมายงาน':
+        return 'มอบหมายพนักงานขับรถแล้ว';
       case 'in_progress':
+      case 'กำลังปฏิบัติงาน':
         return 'กำลังปฏิบัติงาน';
       case 'completed':
+      case 'เสร็จสิ้น':
         return 'เสร็จสิ้นงาน';
       case 'cancelled':
       case 'rejected':
         return 'ยกเลิกแล้ว';
       default:
-        return 'รอผู้ให้บริการอนุมัติ';
+        return status.isEmpty ? 'รอผู้ให้บริการอนุมัติ' : status;
     }
   }
 
-
   Color _getBookingStatusColor(String status) {
-    switch (status.toLowerCase()) {
+    switch (status.toLowerCase().trim()) {
+      case 'approved':
+      case 'confirmed':
       case 'assigned':
+      case 'มอบหมายงาน':
         return Colors.blue;
       case 'in_progress':
+      case 'กำลังปฏิบัติงาน':
         return Colors.orange.shade800;
       case 'completed':
+      case 'เสร็จสิ้น':
         return Colors.green;
       case 'cancelled':
+      case 'rejected':
         return Colors.red;
       default:
         return Colors.amber.shade800;
@@ -316,10 +326,17 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen>
 
   @override
   Widget build(BuildContext context) {
-  int activeBookingsCount = _myBookings.where((b) {
-    final status = (b['status'] ?? '').toString().toLowerCase();
-    return status == 'approved' || status == 'assigned' || status == 'in_progress';
-  }).length;
+    int activeBookingsCount = _myBookings.where((b) {
+      final status = (b['status'] ?? '').toString().toLowerCase().trim();
+      return status == 'pending' ||
+          status == 'approved' ||
+          status == 'confirmed' ||
+          status == 'assigned' ||
+          status == 'มอบหมายงาน' ||
+          status == 'in_progress' ||
+          status == 'กำลังปฏิบัติงาน';
+    }).length;
+
 
     return Scaffold(
       backgroundColor: Colors.grey.shade100,
