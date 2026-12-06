@@ -5,35 +5,58 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:frontend/utils/api_config.dart';
 import 'package:frontend/utils/storage_helper.dart';
+import 'package:frontend/utils/gps_tracker_service.dart';
+import 'package:frontend/features/screens/web/driver_incident_screen.dart';
 
 import 'login_screen.dart';
 
-class CustomerDashboardScreen extends StatefulWidget {
-  const CustomerDashboardScreen({super.key});
+class DriverDashboardScreen extends StatefulWidget {
+  const DriverDashboardScreen({super.key});
 
   @override
-  State<CustomerDashboardScreen> createState() =>
-      _CustomerDashboardScreenState();
+  State<DriverDashboardScreen> createState() => _DriverDashboardScreenState();
 }
 
-class _CustomerDashboardScreenState extends State<CustomerDashboardScreen> {
+class _DriverDashboardScreenState extends State<DriverDashboardScreen> {
   static String get _baseUrl => ApiConfig.baseUrl;
 
   int _currentIndex = 0;
   bool _isLoading = true;
-  String _searchQuery = '';
-  String _selectedCategory = 'ทั้งหมด';
+  String _driverName = 'พนักงานขับรถ / ผู้ปฏิบัติงาน';
+  String _companyName = '';
+  bool _isAvailable = true;
+  int _todayJobsCount = 0;
+  int _completedJobsCount = 0;
 
-  List<dynamic> _machineries = [];
-  List<dynamic> _myBookings = [];
+  List<dynamic> _activeJobs = [];
+  List<dynamic> _completedJobs = [];
+
+  String _gpsStatus = 'กำลังเชื่อมต่อ GPS...';
+  bool _isGpsConnected = false;
 
   @override
   void initState() {
     super.initState();
-    _fetchCustomerData();
+    _fetchAllDriverData();
+    GpsTrackerService.startTracking(
+      onStatusChanged: (connected, statusText) {
+        if (mounted) {
+          setState(() {
+            _isGpsConnected = connected;
+            _gpsStatus = statusText;
+          });
+        }
+      },
+    );
   }
 
-  Future<void> _fetchCustomerData() async {
+  @override
+  void dispose() {
+    GpsTrackerService.stopTracking();
+    super.dispose();
+  }
+
+  Future<void> _fetchAllDriverData() async {
     setState(() => _isLoading = true);
     try {
       String? token = await StorageHelper.readToken();
@@ -43,28 +66,80 @@ class _CustomerDashboardScreenState extends State<CustomerDashboardScreen> {
       };
 
       final responses = await Future.wait([
-        http.get(Uri.parse('$_baseUrl/customer/machineries'), headers: headers),
-        http.get(Uri.parse('$_baseUrl/customer/bookings'), headers: headers),
+        http.get(Uri.parse('$_baseUrl/drivers/me/dashboard'), headers: headers),
+        http.get(Uri.parse('$_baseUrl/drivers/me/jobs'), headers: headers),
       ]);
 
       if (responses[0].statusCode == 200) {
-        _machineries = jsonDecode(utf8.decode(responses[0].bodyBytes));
+        final data = jsonDecode(utf8.decode(responses[0].bodyBytes));
+        _driverName = data['full_name'] ?? _driverName;
+        _companyName = data['company_name'] ?? '';
+        _isAvailable = data['is_available'] ?? true;
+        _todayJobsCount = data['today_jobs'] ?? 0;
+        _completedJobsCount = data['completed_jobs'] ?? 0;
       }
+
       if (responses[1].statusCode == 200) {
-        _myBookings = jsonDecode(utf8.decode(responses[1].bodyBytes));
+        final allJobs = jsonDecode(utf8.decode(responses[1].bodyBytes)) as List;
+        _activeJobs = allJobs.where((j) {
+          final st = (j['status'] ?? '').toString().toLowerCase().trim();
+          return st == 'assigned' ||
+              st == 'in_progress' ||
+              st == 'มอบหมายงาน' ||
+              st == 'กำลังปฏิบัติงาน';
+        }).toList();
+
+        _completedJobs = allJobs.where((j) {
+          final st = (j['status'] ?? '').toString().toLowerCase().trim();
+          return st == 'completed' || st == 'เสร็จสิ้น';
+        }).toList();
       }
     } catch (e) {
-      debugPrint('Error fetching customer mobile data: $e');
+      debugPrint('Error fetching driver data: $e');
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
   }
 
-  Future<void> _cancelBooking(int bookingId) async {
+  Future<void> _toggleAvailability() async {
+    final nextStatus = !_isAvailable;
     try {
       String? token = await StorageHelper.readToken();
       final response = await http.patch(
-        Uri.parse('$_baseUrl/customer/bookings/$bookingId/cancel'),
+        Uri.parse('$_baseUrl/drivers/me/availability'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({'is_available': nextStatus}),
+      );
+
+      if (response.statusCode == 200) {
+        setState(() => _isAvailable = nextStatus);
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: nextStatus ? Colors.green : Colors.orange.shade800,
+            content: Text(
+              nextStatus
+                  ? 'เปลี่ยนสถานะเป็น: พร้อมปฏิบัติงาน'
+                  : 'เปลี่ยนสถานะเป็น: พักปฏิบัติงานชั่วคราว',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      debugPrint('Error updating availability: $e');
+    }
+  }
+
+  Future<void> _updateJobStatus(int jobId, String newStatus) async {
+    try {
+      String? token = await StorageHelper.readToken();
+      final response = await http.put(
+        Uri.parse(
+          '$_baseUrl/drivers/me/jobs/$jobId/status?new_status=$newStatus',
+        ),
         headers: {
           'Authorization': 'Bearer $token',
           'Content-Type': 'application/json',
@@ -74,19 +149,24 @@ class _CustomerDashboardScreenState extends State<CustomerDashboardScreen> {
       if (response.statusCode == 200) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             backgroundColor: Colors.green,
-            content: Text('ยกเลิกรายการจองเรียบร้อยแล้ว'),
+            content: Text(
+              newStatus == 'in_progress'
+                  ? 'เริ่มปฏิบัติงานเรียบร้อยแล้ว'
+                  : 'ส่งงานเสร็จสิ้นเรียบร้อยแล้ว',
+            ),
           ),
         );
-        _fetchCustomerData();
+        _fetchAllDriverData();
       }
     } catch (e) {
-      debugPrint('Error cancelling booking: $e');
+      debugPrint('Error updating job status: $e');
     }
   }
 
   Future<void> _logout() async {
+    GpsTrackerService.stopTracking();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('saved_email');
     await StorageHelper.clearToken();
@@ -99,80 +179,43 @@ class _CustomerDashboardScreenState extends State<CustomerDashboardScreen> {
     );
   }
 
-  String _getBookingStatusText(String status) {
+  String _getStatusThaiLabel(String status) {
     switch (status.toLowerCase().trim()) {
-      case 'pending':
-        return 'รอผู้ให้บริการอนุมัติ';
-      case 'approved':
-      case 'confirmed':
-        return 'อนุมัติแล้ว (รอมอบหมายคนขับ)';
       case 'assigned':
       case 'มอบหมายงาน':
-        return 'มอบหมายพนักงานขับรถแล้ว';
+        return 'มอบหมายงาน';
       case 'in_progress':
       case 'กำลังปฏิบัติงาน':
         return 'กำลังปฏิบัติงาน';
       case 'completed':
       case 'เสร็จสิ้น':
-        return 'เสร็จสิ้นงาน';
-      case 'cancelled':
-      case 'rejected':
-        return 'ยกเลิกแล้ว';
+        return 'เสร็จสิ้น';
       default:
-        return status.isEmpty ? 'รอผู้ให้บริการอนุมัติ' : status;
-    }
-  }
-
-  Color _getBookingStatusColor(String status) {
-    switch (status.toLowerCase().trim()) {
-      case 'approved':
-      case 'confirmed':
-      case 'assigned':
-      case 'มอบหมายงาน':
-        return Colors.blue;
-      case 'in_progress':
-      case 'กำลังปฏิบัติงาน':
-        return Colors.orange.shade800;
-      case 'completed':
-      case 'เสร็จสิ้น':
-        return Colors.green;
-      case 'cancelled':
-      case 'rejected':
-        return Colors.red;
-      default:
-        return Colors.amber.shade800;
+        return status.toUpperCase();
     }
   }
   @override
   Widget build(BuildContext context) {
-    final activeCount = _myBookings.where((b) {
-      final st = (b['status'] ?? '').toString().toLowerCase().trim();
-      return st != 'completed' &&
-          st != 'เสร็จสิ้น' &&
-          st != 'cancelled' &&
-          st != 'rejected';
-    }).length;
-
     final List<Widget> pages = [
-      _buildBrowseMachineryPage(),
-      _buildMyBookingsPage(),
-      _buildProfilePage(),
+      _buildActiveJobsPage(),
+      _buildCompletedJobsPage(),
+      _buildProfileAndIncidentPage(),
     ];
 
     return Scaffold(
       backgroundColor: Colors.grey.shade100,
       appBar: AppBar(
-        backgroundColor: Colors.amber,
-        foregroundColor: Colors.black,
+        backgroundColor: Colors.orange.shade800,
+        foregroundColor: Colors.white,
         title: const Text(
-          'Heavy Machinery Rental',
+          'Driver Mobile',
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: 'รีเฟรชข้อมูล',
-            onPressed: _fetchCustomerData,
+            onPressed: _fetchAllDriverData,
           ),
           IconButton(
             icon: const Icon(Icons.logout),
@@ -184,514 +227,336 @@ class _CustomerDashboardScreenState extends State<CustomerDashboardScreen> {
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
-              onRefresh: _fetchCustomerData,
+              onRefresh: _fetchAllDriverData,
               child: pages[_currentIndex],
             ),
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _currentIndex,
-        selectedItemColor: Colors.amber.shade900,
+        selectedItemColor: Colors.orange.shade800,
         unselectedItemColor: Colors.grey,
         onTap: (index) => setState(() => _currentIndex = index),
         items: [
-          const BottomNavigationBarItem(
-            icon: Icon(Icons.search),
-            label: 'เช่าเครื่องจักร',
-          ),
           BottomNavigationBarItem(
             icon: Badge(
-              label: Text('$activeCount'),
-              isLabelVisible: activeCount > 0,
-              child: const Icon(Icons.bookmark_added),
+              label: Text('${_activeJobs.length}'),
+              isLabelVisible: _activeJobs.isNotEmpty,
+              child: const Icon(Icons.assignment),
             ),
-            label: 'รายการจองของฉัน',
+            label: 'งานของฉัน',
           ),
           const BottomNavigationBarItem(
-            icon: Icon(Icons.person),
-            label: 'บัญชีผู้ใช้',
+            icon: Icon(Icons.history),
+            label: 'ประวัติงาน',
+          ),
+          const BottomNavigationBarItem(
+            icon: Icon(Icons.build_circle),
+            label: 'แจ้งซ่อม & ตั้งค่า',
           ),
         ],
       ),
     );
   }
 
-  Widget _buildBrowseMachineryPage() {
-    final categories = [
-      'ทั้งหมด',
-      'รถขุด',
-      'รถเครน',
-      'รถตัก',
-      'รถบด',
-      'รถบรรทุก',
-    ];
-
-    final filtered = _machineries.where((m) {
-      final name = (m['name'] ?? '').toString().toLowerCase();
-      final brand = (m['brand'] ?? '').toString().toLowerCase();
-      final cat = (m['category'] ?? m['type'] ?? '').toString().toLowerCase();
-
-      final matchSearch =
-          name.contains(_searchQuery.toLowerCase()) ||
-          brand.contains(_searchQuery.toLowerCase());
-
-      if (_selectedCategory == 'ทั้งหมด') return matchSearch;
-
-      final categoryKeywords = <String, List<String>>{
-        'รถขุด': ['รถขุด', 'excavator', 'แบคโฮ', 'backhoe'],
-        'รถเครน': ['รถเครน', 'crane', 'ปั้นจั่น'],
-        'รถตัก': ['รถตัก', 'loader', 'wheel loader'],
-        'รถบด': ['รถบด', 'roller', 'compactor'],
-        'รถบรรทุก': ['รถบรรทุก', 'truck', 'dump'],
-      };
-
-      final keywords =
-          categoryKeywords[_selectedCategory] ?? [_selectedCategory.toLowerCase()];
-      final matchCat =
-          keywords.any((kw) => cat.contains(kw) || name.contains(kw));
-
-      return matchSearch && matchCat;
-    }).toList();
-
+  Widget _buildActiveJobsPage() {
     return ListView(
       padding: const EdgeInsets.all(16.0),
       children: [
-        TextField(
-          decoration: InputDecoration(
-            hintText: 'ค้นหาชื่อเครื่องจักร, ยี่ห้อ...',
-            prefixIcon: const Icon(Icons.search),
-            filled: true,
-            fillColor: Colors.white,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide.none,
-            ),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.05),
+                blurRadius: 8,
+              ),
+            ],
           ),
-          onChanged: (val) => setState(() => _searchQuery = val),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'สวัสดี, $_driverName',
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              if (_companyName.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    'สังกัด: $_companyName',
+                    style: TextStyle(
+                      color: Colors.orange.shade900,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: _isGpsConnected
+                      ? Colors.green.shade50
+                      : Colors.red.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      _isGpsConnected ? Icons.gps_fixed : Icons.gps_off,
+                      size: 16,
+                      color: _isGpsConnected ? Colors.green : Colors.red,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _gpsStatus,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: _isGpsConnected
+                              ? Colors.green.shade800
+                              : Colors.red.shade800,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 12),
-        SizedBox(
-          height: 38,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: categories.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
-            itemBuilder: (context, index) {
-              final cat = categories[index];
-              final isSelected = _selectedCategory == cat;
-              return ChoiceChip(
-                label: Text(cat),
-                selected: isSelected,
-                selectedColor: Colors.amber,
-                onSelected: (_) => setState(() => _selectedCategory = cat),
-              );
-            },
-          ),
+        Row(
+          children: [
+            _buildMiniStatCard(
+              'งานที่ได้รับมอบหมาย',
+              '$_todayJobsCount งาน',
+              Icons.assignment,
+              Colors.orange.shade800,
+            ),
+            const SizedBox(width: 10),
+            _buildMiniStatCard(
+              'งานที่เสร็จสิ้น',
+              '$_completedJobsCount งาน',
+              Icons.task_alt,
+              Colors.blue.shade700,
+            ),
+          ],
         ),
-        const SizedBox(height: 16),
-        if (filtered.isEmpty)
+        const SizedBox(height: 18),
+        const Text(
+          'รายการงานที่ต้องปฏิบัติ',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 8),
+        if (_activeJobs.isEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 40),
             child: Center(
               child: Text(
-                'ไม่พบเครื่องจักรที่ตรงกับเงื่อนไข',
+                'ไม่มีงานที่ได้รับมอบหมายในขณะนี้\n(ลากลงเพื่อรีเฟรช)',
+                textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.grey),
               ),
             ),
           )
         else
-          ...filtered.map((m) => _buildMachineryCard(m)),
+          ..._activeJobs.map((job) => _buildJobCard(job, isCompleted: false)),
       ],
     );
   }
-  Widget _buildMachineryCard(dynamic m) {
-    final status = (m['status'] ?? 'available').toString().toLowerCase();
-    final isAvailable = status == 'available';
-    final imageUrl = m['image_url']?.toString();
-
-    return Card(
-      margin: const EdgeInsets.only(bottom: 14),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (imageUrl != null && imageUrl.isNotEmpty)
-            Image.network(
-              imageUrl.startsWith('http') ? imageUrl : '$_baseUrl$imageUrl',
-              height: 160,
-              width: double.infinity,
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => _buildImagePlaceholder(),
-            )
-          else
-            _buildImagePlaceholder(),
-          Padding(
-            padding: const EdgeInsets.all(14.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        m['name'] ?? '-',
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: (isAvailable ? Colors.green : Colors.orange)
-                            .withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        isAvailable ? 'ว่างพร้อมเช่า' : 'ติดภารกิจ',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: isAvailable
-                              ? Colors.green.shade800
-                              : Colors.orange.shade800,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'บริษัท: ${m['company_name'] ?? '-'} • ประเภท: ${m['type'] ?? m['category'] ?? '-'}',
-                  style: const TextStyle(color: Colors.grey, fontSize: 13),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      '฿${m['daily_rate'] ?? 0}/วัน',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: Colors.orange.shade900,
-                        fontSize: 15,
-                      ),
-                    ),
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.amber,
-                        foregroundColor: Colors.black,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                      onPressed: isAvailable
-                          ? () => _showBookingBottomSheet(m)
-                          : null,
-                      child: const Text(
-                        'จองเครื่องจักร',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+  Widget _buildMiniStatCard(
+    String title,
+    String value,
+    IconData icon,
+    Color color,
+  ) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: [
+            CircleAvatar(
+              radius: 18,
+              backgroundColor: color.withValues(alpha: 0.12),
+              child: Icon(icon, color: color, size: 20),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildImagePlaceholder() {
-    return Container(
-      height: 130,
-      width: double.infinity,
-      color: Colors.grey.shade200,
-      child: Icon(
-        Icons.precision_manufacturing,
-        size: 54,
-        color: Colors.grey.shade400,
-      ),
-    );
-  }
-  void _showBookingBottomSheet(dynamic machinery) {
-    final dateController = TextEditingController(
-      text: DateTime.now()
-          .add(const Duration(days: 1))
-          .toString()
-          .split(' ')[0],
-    );
-    final durationController = TextEditingController(text: '1');
-    final locationController = TextEditingController();
-    final notesController = TextEditingController();
-    bool isSubmitting = false;
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) {
-          final double rate = (machinery['daily_rate'] ?? 0).toDouble();
-          final int duration = int.tryParse(durationController.text) ?? 1;
-          final double estimatedTotal = rate * duration;
-
-          return Padding(
-            padding: EdgeInsets.only(
-              left: 20,
-              right: 20,
-              top: 20,
-              bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-            ),
-            child: SingleChildScrollView(
+            const SizedBox(width: 10),
+            Expanded(
               child: Column(
-                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'จอง: ${machinery['name']}',
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                    ),
+                    title,
+                    style: const TextStyle(fontSize: 11, color: Colors.grey),
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: dateController,
-                          decoration: const InputDecoration(
-                            labelText: 'วันที่เริ่มงาน (YYYY-MM-DD)',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      SizedBox(
-                        width: 110,
-                        child: TextField(
-                          controller: durationController,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'จำนวนวัน',
-                            border: OutlineInputBorder(),
-                          ),
-                          onChanged: (_) => setModalState(() {}),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: locationController,
-                    decoration: const InputDecoration(
-                      labelText: 'สถานที่หน้างาน',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: notesController,
-                    decoration: const InputDecoration(
-                      labelText: 'รายละเอียดงานเพิ่มเติม (ถ้ามี)',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
                   Text(
-                    'ราคาประเมินเบื้องต้น: ฿${estimatedTotal.toStringAsFixed(0)}',
-                    style: TextStyle(
+                    value,
+                    style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
-                      color: Colors.green.shade800,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 48,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.amber,
-                        foregroundColor: Colors.black,
-                      ),
-                      onPressed: isSubmitting
-                          ? null
-                          : () => _submitBookingRequest(
-                              ctx: ctx,
-                              machineryId: machinery['id'],
-                              startDate: dateController.text.trim(),
-                              durationDays: duration,
-                              location: locationController.text.trim(),
-                              notes: notesController.text.trim(),
-                              onLoading: (v) =>
-                                  setModalState(() => isSubmitting = v),
-                            ),
-                      child: isSubmitting
-                          ? const CircularProgressIndicator()
-                          : const Text(
-                              'ยืนยันส่งคำขอจอง',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 16,
-                              ),
-                            ),
                     ),
                   ),
                 ],
               ),
             ),
-          );
-        },
+          ],
+        ),
       ),
     );
   }
 
-  Future<void> _submitBookingRequest({
-    required BuildContext ctx,
-    required int machineryId,
-    required String startDate,
-    required int durationDays,
-    required String location,
-    required String notes,
-    required Function(bool) onLoading,
-  }) async {
-    if (location.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('กรุณาระบุสถานที่หน้างาน')));
-      return;
-    }
-    onLoading(true);
-    try {
-      String? token = await StorageHelper.readToken();
-      final res = await http.post(
-        Uri.parse('$_baseUrl/customer/bookings'),
-        headers: {
-          'Authorization': 'Bearer $token',
-          'Content-Type': 'application/json',
-        },
-        body: jsonEncode({
-          'machinery_id': machineryId,
-          'start_date': startDate,
-          'duration_days': durationDays,
-          'location': location,
-          'notes': notes,
-        }),
-      );
-      if (res.statusCode == 200 || res.statusCode == 201) {
-        if (!ctx.mounted) return;
-        Navigator.pop(ctx);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            backgroundColor: Colors.green,
-            content: Text('ส่งคำขอจองสำเร็จแล้ว'),
-          ),
-        );
-        _fetchCustomerData();
-        setState(() => _currentIndex = 1);
-      }
-    } finally {
-      if (ctx.mounted) onLoading(false);
-    }
+  Widget _buildJobCard(dynamic job, {required bool isCompleted}) {
+    final status = (job['status'] ?? '').toString().toLowerCase().trim();
+    final isAssigned = status == 'assigned' || status == 'มอบหมายงาน';
+    final isInProgress =
+        status == 'in_progress' || status == 'กำลังปฏิบัติงาน';
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      child: Padding(
+        padding: const EdgeInsets.all(16.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Text(
+                    '#${job['id']} ${job['machinery_name']}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color:
+                        (isAssigned
+                                ? Colors.orange
+                                : isInProgress
+                                    ? Colors.blue
+                                    : Colors.green)
+                            .withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    _getStatusThaiLabel(status),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: isAssigned
+                          ? Colors.orange.shade800
+                          : isInProgress
+                              ? Colors.blue.shade800
+                              : Colors.green.shade800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const Divider(height: 18),
+            Text('ลูกค้า: ${job['customer_name']} (${job['customer_phone']})'),
+            const SizedBox(height: 4),
+            Text(
+              'เริ่มงาน: ${job['start_date']} (${job['duration']} ${job['rental_type'] == 'hourly' ? 'ชั่วโมง' : 'วัน'})',
+            ),
+            const SizedBox(height: 4),
+            Text('หน้างาน: ${job['site_location']}'),
+            if (job['notes'] != null &&
+                job['notes'].toString().trim().isNotEmpty &&
+                job['notes'] != '-') ...[
+              const SizedBox(height: 4),
+              Text('หมายเหตุ: ${job['notes']}'),
+            ],
+            if (!isCompleted) ...[
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: isAssigned
+                    ? ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.blue.shade700,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        icon: const Icon(Icons.play_arrow),
+                        label: const Text(
+                          'เริ่มปฏิบัติงาน',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        onPressed: () =>
+                            _updateJobStatus(job['id'], 'in_progress'),
+                      )
+                    : ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.green.shade700,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        icon: const Icon(Icons.check_circle),
+                        label: const Text(
+                          'ส่งงานเสร็จสิ้น',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        onPressed: () =>
+                            _updateJobStatus(job['id'], 'completed'),
+                      ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
-  Widget _buildMyBookingsPage() {
-    if (_myBookings.isEmpty) {
+  Widget _buildCompletedJobsPage() {
+    if (_completedJobs.isEmpty) {
       return const Center(
         child: Text(
-          'คุณยังไม่มีรายการจองในระบบ\n(ลากลงเพื่อรีเฟรช)',
-          textAlign: TextAlign.center,
+          'ยังไม่มีประวัติงานที่ปฏิบัติเสร็จสิ้น',
           style: TextStyle(color: Colors.grey),
         ),
       );
     }
-
     return ListView.builder(
       padding: const EdgeInsets.all(16.0),
-      itemCount: _myBookings.length,
-      itemBuilder: (context, index) {
-        final b = _myBookings[index];
-        final status = (b['status'] ?? '').toString().toLowerCase().trim();
-        final statusColor = _getBookingStatusColor(status);
-
-        return Card(
-          margin: const EdgeInsets.only(bottom: 12),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '#${b['id']} - ${b['machinery_name'] ?? 'เครื่องจักร'}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                        ),
-                      ),
-                    ),
-                    Chip(
-                      label: Text(
-                        _getBookingStatusText(status),
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: statusColor,
-                        ),
-                      ),
-                      backgroundColor: statusColor.withValues(alpha: 0.15),
-                    ),
-                  ],
-                ),
-                Text('บริษัท: ${b['company_name'] ?? '-'}'),
-                Text(
-                  'วันที่เริ่มงาน: ${b['start_date'] ?? '-'} (${b['duration_days'] ?? 1} วัน)',
-                ),
-                Text('หน้างาน: ${b['location'] ?? b['site_location'] ?? '-'}'),
-                Text(
-                  'ยอดรวม: ฿${b['total_price'] ?? b['estimated_price'] ?? 0}',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: Colors.green,
-                  ),
-                ),
-                if (status == 'pending') ...[
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.red,
-                      ),
-                      icon: const Icon(Icons.cancel, size: 18),
-                      label: const Text('ยกเลิกคำขอจอง'),
-                      onPressed: () => _cancelBooking(b['id']),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        );
-      },
+      itemCount: _completedJobs.length,
+      itemBuilder: (context, index) =>
+          _buildJobCard(_completedJobs[index], isCompleted: true),
     );
   }
 
-  Widget _buildProfilePage() {
+  Widget _buildProfileAndIncidentPage() {
     return ListView(
       padding: const EdgeInsets.all(16.0),
       children: [
@@ -699,16 +564,31 @@ class _CustomerDashboardScreenState extends State<CustomerDashboardScreen> {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),
-          child: const ListTile(
-            leading: CircleAvatar(
-              backgroundColor: Colors.amber,
-              child: Icon(Icons.person, color: Colors.black),
+          child: SwitchListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 8,
             ),
-            title: Text(
-              'บัญชีลูกค้า (Customer Mobile)',
+            secondary: CircleAvatar(
+              backgroundColor: (_isAvailable ? Colors.green : Colors.grey)
+                  .withValues(alpha: 0.15),
+              child: Icon(
+                Icons.directions_car,
+                color: _isAvailable ? Colors.green : Colors.grey,
+              ),
+            ),
+            title: const Text(
+              'สถานะความพร้อมปฏิบัติงาน',
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
-            subtitle: Text('ใช้งานระบบจองเครื่องจักรกลหนัก'),
+            subtitle: Text(
+              _isAvailable
+                  ? 'พร้อมรับงาน (บริษัทจ่ายงานให้คุณได้)'
+                  : 'พักปฏิบัติงานชั่วคราว',
+            ),
+            value: _isAvailable,
+            activeThumbColor: Colors.green,
+            onChanged: (_) => _toggleAvailability(),
           ),
         ),
         const SizedBox(height: 12),
@@ -717,7 +597,44 @@ class _CustomerDashboardScreenState extends State<CustomerDashboardScreen> {
             borderRadius: BorderRadius.circular(12),
           ),
           child: ListTile(
-            leading: const Icon(Icons.logout, color: Colors.red),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 10,
+            ),
+            leading: CircleAvatar(
+              backgroundColor: Colors.red.withValues(alpha: 0.12),
+              child: const Icon(Icons.warning, color: Colors.red),
+            ),
+            title: const Text(
+              'แจ้งเหตุฉุกเฉิน / แจ้งซ่อมเครื่องจักร',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            subtitle: const Text('ส่งรายงานปัญหาหน้างานถึงบริษัททันที'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const DriverIncidentScreen(),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 8,
+            ),
+            leading: CircleAvatar(
+              backgroundColor: Colors.grey.shade200,
+              child: const Icon(Icons.logout, color: Colors.red),
+            ),
             title: const Text(
               'ออกจากระบบ (Logout)',
               style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold),

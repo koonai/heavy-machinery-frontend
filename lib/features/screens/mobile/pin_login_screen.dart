@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:frontend/features/screens/mobile/login_screen.dart';
 import 'package:frontend/features/auth/data/services/auth_service.dart';
 import 'package:frontend/features/screens/mobile/admin_dashboard_screen.dart';
-import 'customer_dashboard_screen.dart';
-import 'driver_dashboard_screen.dart';
+import 'package:frontend/features/screens/mobile/customer_dashboard_screen.dart';
+import 'package:frontend/features/screens/mobile/driver_dashboard_screen.dart';
 import 'package:frontend/features/screens/mobile/provider_dashboard_screen.dart';
 import 'package:frontend/utils/storage_helper.dart';
 
@@ -19,6 +19,12 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
   final TextEditingController _pinController = TextEditingController();
   final AuthService _authService = AuthService();
   bool _isLoading = false;
+
+  @override
+  void dispose() {
+    _pinController.dispose();
+    super.dispose();
+  }
 
   void _onNumberSelected(String number) {
     if (_isLoading) return;
@@ -58,15 +64,15 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
         pin: pin,
       );
 
-      // บันทึก Token ลงเครื่องเพื่อให้หน้า Dashboard เรียก API ได้
       if (result['access_token'] != null) {
         await StorageHelper.saveToken(result['access_token']);
       }
 
       if (!mounted) return;
 
-      final String role =
-          result['role'] ?? result['user']?['role'] ?? 'customer';
+      final String rawRole =
+          (result['role'] ?? result['user']?['role'] ?? 'customer').toString();
+      final String role = rawRole.toLowerCase().trim().split('.').last;
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
