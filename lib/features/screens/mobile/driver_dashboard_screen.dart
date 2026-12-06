@@ -82,13 +82,16 @@ class _DriverDashboardScreenState extends State<DriverDashboardScreen> {
       if (responses[1].statusCode == 200) {
         final allJobs = jsonDecode(utf8.decode(responses[1].bodyBytes)) as List;
         _activeJobs = allJobs.where((j) {
-          final st = (j['status'] ?? '').toString().toLowerCase();
-          return st == 'assigned' || st == 'in_progress';
+          final st = (j['status'] ?? '').toString().toLowerCase().trim();
+          return st == 'assigned' ||
+              st == 'in_progress' ||
+              st == 'มอบหมายงาน' ||
+              st == 'กำลังปฏิบัติงาน';
         }).toList();
 
         _completedJobs = allJobs.where((j) {
-          final st = (j['status'] ?? '').toString().toLowerCase();
-          return st == 'completed';
+          final st = (j['status'] ?? '').toString().toLowerCase().trim();
+          return st == 'completed' || st == 'เสร็จสิ้น';
         }).toList();
       }
     } catch (e) {
@@ -176,6 +179,21 @@ class _DriverDashboardScreenState extends State<DriverDashboardScreen> {
     );
   }
 
+  String _getStatusThaiLabel(String status) {
+    switch (status.toLowerCase().trim()) {
+      case 'assigned':
+      case 'มอบหมายงาน':
+        return 'มอบหมายงาน';
+      case 'in_progress':
+      case 'กำลังปฏิบัติงาน':
+        return 'กำลังปฏิบัติงาน';
+      case 'completed':
+      case 'เสร็จสิ้น':
+        return 'เสร็จสิ้น';
+      default:
+        return status.toUpperCase();
+    }
+  }
   @override
   Widget build(BuildContext context) {
     final List<Widget> pages = [
@@ -243,7 +261,6 @@ class _DriverDashboardScreenState extends State<DriverDashboardScreen> {
     return ListView(
       padding: const EdgeInsets.all(16.0),
       children: [
-        // การ์ดข้อมูลคนขับ + สถานะ GPS
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -316,8 +333,6 @@ class _DriverDashboardScreenState extends State<DriverDashboardScreen> {
           ),
         ),
         const SizedBox(height: 12),
-
-        // แถวสรุปตัวเลข 2 ช่องเหมาะกับจอมือถือ
         Row(
           children: [
             _buildMiniStatCard(
@@ -341,7 +356,6 @@ class _DriverDashboardScreenState extends State<DriverDashboardScreen> {
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 8),
-
         if (_activeJobs.isEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 40),
@@ -358,7 +372,6 @@ class _DriverDashboardScreenState extends State<DriverDashboardScreen> {
       ],
     );
   }
-
   Widget _buildMiniStatCard(
     String title,
     String value,
@@ -406,9 +419,10 @@ class _DriverDashboardScreenState extends State<DriverDashboardScreen> {
   }
 
   Widget _buildJobCard(dynamic job, {required bool isCompleted}) {
-    final status = (job['status'] ?? '').toString().toLowerCase();
-    final isAssigned = status == 'assigned';
-    final isInProgress = status == 'in_progress';
+    final status = (job['status'] ?? '').toString().toLowerCase().trim();
+    final isAssigned = status == 'assigned' || status == 'มอบหมายงาน';
+    final isInProgress =
+        status == 'in_progress' || status == 'กำลังปฏิบัติงาน';
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -440,21 +454,21 @@ class _DriverDashboardScreenState extends State<DriverDashboardScreen> {
                         (isAssigned
                                 ? Colors.orange
                                 : isInProgress
-                                ? Colors.blue
-                                : Colors.green)
+                                    ? Colors.blue
+                                    : Colors.green)
                             .withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
-                    status.toUpperCase(),
+                    _getStatusThaiLabel(status),
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
                       color: isAssigned
                           ? Colors.orange.shade800
                           : isInProgress
-                          ? Colors.blue.shade800
-                          : Colors.green.shade800,
+                              ? Colors.blue.shade800
+                              : Colors.green.shade800,
                     ),
                   ),
                 ),
@@ -525,7 +539,6 @@ class _DriverDashboardScreenState extends State<DriverDashboardScreen> {
       ),
     );
   }
-
   Widget _buildCompletedJobsPage() {
     if (_completedJobs.isEmpty) {
       return const Center(

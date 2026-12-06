@@ -83,19 +83,35 @@ class _DriverHomeScreenState extends State<DriverHomeScreen>
       if (responses[1].statusCode == 200) {
         final allJobs = jsonDecode(utf8.decode(responses[1].bodyBytes)) as List;
         _activeJobs = allJobs.where((j) {
-          final st = (j['status'] ?? '').toString().toLowerCase();
-          return st == 'assigned' || st == 'in_progress';
+          final st = (j['status'] ?? '').toString().toLowerCase().trim();
+          return st == 'assigned' ||
+              st == 'in_progress' ||
+              st == 'กำลังปฏิบัติงาน';
         }).toList();
 
         _completedJobs = allJobs.where((j) {
-          final st = (j['status'] ?? '').toString().toLowerCase();
-          return st == 'completed';
+          final st = (j['status'] ?? '').toString().toLowerCase().trim();
+          return st == 'completed' || st == 'เสร็จสิ้น';
         }).toList();
       }
     } catch (e) {
       debugPrint('Error fetching driver data: $e');
     } finally {
       if (mounted) setState(() => _isLoading = false);
+    }
+  }
+  String _getStatusThaiLabel(String status) {
+    switch (status.toLowerCase().trim()) {
+      case 'assigned':
+        return 'มอบหมายงาน';
+      case 'in_progress':
+      case 'กำลังปฏิบัติงาน':
+        return 'กำลังปฏิบัติงาน';
+      case 'completed':
+      case 'เสร็จสิ้น':
+        return 'เสร็จสิ้น';
+      default:
+        return status.toUpperCase();
     }
   }
 
@@ -173,7 +189,6 @@ class _DriverHomeScreenState extends State<DriverHomeScreen>
       (route) => false,
     );
   }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -332,7 +347,6 @@ class _DriverHomeScreenState extends State<DriverHomeScreen>
             ),
     );
   }
-
   Widget _buildStatCard(
     String title,
     String value,
@@ -396,9 +410,10 @@ class _DriverHomeScreenState extends State<DriverHomeScreen>
       itemCount: jobsList.length,
       itemBuilder: (context, index) {
         final job = jobsList[index];
-        final status = (job['status'] ?? '').toString().toLowerCase();
+        final status = (job['status'] ?? '').toString().toLowerCase().trim();
         final isAssigned = status == 'assigned';
-        final isInProgress = status == 'in_progress';
+        final isInProgress =
+            status == 'in_progress' || status == 'กำลังปฏิบัติงาน';
 
         return Card(
           margin: const EdgeInsets.only(bottom: 12),
@@ -436,7 +451,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen>
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Text(
-                        status.toUpperCase(),
+                        _getStatusThaiLabel(status),
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
@@ -476,7 +491,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen>
                           icon: const Icon(Icons.play_arrow),
                           label: const Text('เริ่มปฏิบัติงาน'),
                           onPressed: () =>
-                              _updateJobStatus(job['id'], 'กำลังปฏิบัติงาน'),
+                              _updateJobStatus(job['id'], 'in_progress'),
                         ),
                       if (isInProgress)
                         ElevatedButton.icon(
@@ -487,7 +502,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen>
                           icon: const Icon(Icons.check_circle),
                           label: const Text('ส่งงานเสร็จสิ้น'),
                           onPressed: () =>
-                              _updateJobStatus(job['id'], 'เสร็จสิ้น'),
+                              _updateJobStatus(job['id'], 'completed'),
                         ),
                     ],
                   ),
@@ -499,7 +514,6 @@ class _DriverHomeScreenState extends State<DriverHomeScreen>
       },
     );
   }
-
   Widget _buildSettingsAndIncidentTab() {
     return ListView(
       children: [
