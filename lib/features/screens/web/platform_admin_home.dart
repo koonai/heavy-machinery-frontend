@@ -226,19 +226,19 @@ class _PlatformAdminHomeScreenState extends State<PlatformAdminHomeScreen>
                     ),
                     child: TabBar(
                       controller: _tabController,
-                      isScrollable: true,
-                      tabAlignment: TabAlignment.start,
+                      isScrollable: false,
+                      indicatorSize: TabBarIndicatorSize.tab,
+                      indicatorWeight: 3,
                       labelColor: Colors.indigo.shade900,
                       unselectedLabelColor: Colors.grey,
                       indicatorColor: Colors.indigo.shade900,
                       tabs: [
-                        Tab(text: 'บริษัทผู้ให้บริการ (${_providers.length})'),
-                        Tab(text: 'ผู้ใช้งานทั้งหมด (${_users.length})'),
-                        Tab(
-                          text:
-                              'รถและเครื่องจักรในระบบ (${_machineries.length})',
+                        _buildEqualTab('บริษัทผู้ให้บริการ (${_providers.length})'),
+                        _buildEqualTab('ผู้ใช้งานทั้งหมด (${_users.length})'),
+                        _buildEqualTab(
+                          'รถและเครื่องจักรในระบบ (${_machineries.length})',
                         ),
-                        Tab(text: 'รายการจองในระบบ (${_bookings.length})'),
+                        _buildEqualTab('รายการจองในระบบ (${_bookings.length})'),
                       ],
                     ),
                   ),
@@ -259,6 +259,16 @@ class _PlatformAdminHomeScreenState extends State<PlatformAdminHomeScreen>
             ),
     );
   }
+  
+  Widget _buildEqualTab(String text) {
+    return Tab(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(text),
+      ),
+    );
+  }
+
   Widget _buildStatCard(
     String title,
     String value,
